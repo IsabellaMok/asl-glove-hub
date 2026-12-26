@@ -51,7 +51,7 @@ mosquitto_pub -h localhost -t glove/sign -m hello
 | hello, f, yes / no | Fan on / off |
 | hello, l, yes / no | Light on / off |
 | please | Sound alerts on |
-| goodbye | Snooze the alert 5 min. Sign it again for 15, then 60 |
+| goodbye | Snooze the alert for 15 s. Sign it again for 20 s, then 30 s |
 | thankyou | Dismiss the alert |
 
 - Each sign must come within 3 s of the one before.
