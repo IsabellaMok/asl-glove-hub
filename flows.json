@@ -1,0 +1,623 @@
+[
+    {
+        "id": "tab_main",
+        "type": "tab",
+        "label": "ASL hub",
+        "disabled": false,
+        "info": "MQTT in, command logic, MQTT out and dashboard."
+    },
+    {
+        "id": "tab_test",
+        "type": "tab",
+        "label": "Test without hardware",
+        "disabled": false,
+        "info": "A fake room node, for testing before the real one is ready."
+    },
+    {
+        "id": "broker",
+        "type": "mqtt-broker",
+        "name": "Mosquitto on this laptop",
+        "broker": "127.0.0.1",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "ui_base",
+        "type": "ui-base",
+        "name": "ASL Glove",
+        "path": "/dashboard",
+        "appIcon": "",
+        "includeClientData": true,
+        "acceptsClientConfig": [
+            "ui-notification",
+            "ui-control"
+        ],
+        "showPathInSidebar": false,
+        "headerContent": "page",
+        "navigationStyle": "temporary",
+        "titleBarStyle": "default",
+        "showReconnectNotification": true,
+        "notificationDisplayTime": 1,
+        "showDisconnectNotification": true,
+        "allowInstall": false
+    },
+    {
+        "id": "ui_theme",
+        "type": "ui-theme",
+        "name": "ASL theme",
+        "colors": {
+            "surface": "#17181f",
+            "primary": "#17181f",
+            "bgPage": "#faf6f1",
+            "groupBg": "#faf6f1",
+            "groupOutline": "#faf6f1"
+        },
+        "sizes": {
+            "density": "default",
+            "pagePadding": "14px",
+            "groupGap": "0px",
+            "groupBorderRadius": "0px",
+            "widgetGap": "0px"
+        }
+    },
+    {
+        "id": "page_live",
+        "type": "ui-page",
+        "name": "ASL glove",
+        "ui": "ui_base",
+        "path": "/glove",
+        "icon": "hand-front-right",
+        "layout": "grid",
+        "theme": "ui_theme",
+        "breakpoints": [
+            {
+                "name": "Default",
+                "px": "0",
+                "cols": "12"
+            }
+        ],
+        "order": 1,
+        "className": "asl-page",
+        "visible": "true",
+        "disabled": "false"
+    },
+    {
+        "id": "g_main",
+        "type": "ui-group",
+        "name": "Dashboard",
+        "page": "page_live",
+        "width": "12",
+        "height": "1",
+        "order": 1,
+        "showTitle": false,
+        "className": "asl-shell",
+        "visible": "true",
+        "disabled": "false",
+        "groupType": "default"
+    },
+    {
+        "id": "c1",
+        "type": "comment",
+        "z": "tab_main",
+        "x": 170,
+        "y": 40,
+        "wires": [],
+        "name": "1. Signs and sound to command logic",
+        "info": ""
+    },
+    {
+        "id": "in_sign",
+        "type": "mqtt in",
+        "z": "tab_main",
+        "x": 140,
+        "y": 100,
+        "wires": [
+            [
+                "logic"
+            ]
+        ],
+        "name": "glove/sign",
+        "topic": "glove/sign",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0
+    },
+    {
+        "id": "in_sound",
+        "type": "mqtt in",
+        "z": "tab_main",
+        "x": 140,
+        "y": 140,
+        "wires": [
+            [
+                "logic"
+            ]
+        ],
+        "name": "room/sound",
+        "topic": "room/sound",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0
+    },
+    {
+        "id": "tick",
+        "type": "inject",
+        "z": "tab_main",
+        "x": 140,
+        "y": 180,
+        "wires": [
+            [
+                "logic"
+            ]
+        ],
+        "name": "tick every 1 s",
+        "props": [
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "1",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "1",
+        "topic": "tick"
+    },
+    {
+        "id": "logic",
+        "type": "function",
+        "z": "tab_main",
+        "x": 440,
+        "y": 140,
+        "wires": [
+            [
+                "out_fan"
+            ],
+            [
+                "out_light"
+            ],
+            [
+                "out_snooze"
+            ],
+            [
+                "merge"
+            ],
+            [
+                "merge"
+            ]
+        ],
+        "name": "Command logic",
+        "func": "// Turns signs and sound alerts into commands.\n// Command: hello -> f (fan) or l (light) -> yes (on) or no (off), max 3 s between signs.\n// Alerts:  please = alerts on, goodbye = snooze (5, 15, 60 min), thankyou = dismiss.\n// Outputs: 1 room/fan/set | 2 room/light/set | 3 glove/snooze | 4 state for dashboard | 5 sign for speech and history\nconst WINDOW_MS = 3000;       // time allowed between signs of one command\nconst REPEAT_MS = 1500;       // a held sign repeats: ignore the copies\nconst SNOOZE_MIN = [5, 15, 60];\nconst NAMES = { f: 'Fan', l: 'Light' };\nconst SIGNS = ['hello', 'f', 'l', 'yes', 'no', 'please', 'goodbye', 'thankyou'];\n\nconst s = context.get('s') || {\n    sign: '', step: 'idle', target: '', until: 0, hint: 'Sign hello to start',\n    lastSign: '', lastAt: 0,\n    result: null, alert: 'none', alertsOn: true, lastSound: '', snoozeIndex: -1, snoozeUntil: 0, snoozeTotal: 0\n};\nconst now = Date.now();\nconst out = [null, null, null, null, null];\n\nconst command = (t, value) => { out[t === 'f' ? 0 : 1] = { payload: value }; };\nconst glove = (value) => { out[2] = { payload: value }; };\nconst closeCommand = (hint) => { s.step = 'idle'; s.target = ''; s.until = 0; s.hint = hint; };\n\nfunction snooze() {\n    if (s.alert === 'none') return;\n    s.snoozeIndex = s.alert === 'snoozed' ? (s.snoozeIndex + 1) % SNOOZE_MIN.length : 0;\n    s.alert = 'snoozed';\n    s.snoozeUntil = now + SNOOZE_MIN[s.snoozeIndex] * 60000;\n    s.snoozeTotal = SNOOZE_MIN[s.snoozeIndex] * 60;\n    glove('snooze');\n}\nfunction dismiss() {\n    if (s.alert === 'none') return;\n    s.alert = 'none'; s.snoozeUntil = 0;\n    glove('dismiss');\n}\nfunction setAlerts(on) {\n    s.alertsOn = on;\n    if (!on) { s.alert = 'none'; s.snoozeUntil = 0; }\n    glove(on ? 'on' : 'off');\n}\n\nfunction handleSign(raw) {\n    const sign = String(raw).trim().toLowerCase().replace(/[\\s_-]/g, '');\n    if (!sign || sign === 'idle') return false;\n    const repeated = sign === s.lastSign && now - s.lastAt < REPEAT_MS;\n    s.lastSign = sign; s.lastAt = now;\n    if (repeated) return false;\n\n    s.sign = sign;\n    out[4] = { topic: 'said', payload: sign };\n    if (!SIGNS.includes(sign)) return true;      // other signs are shown and spoken only\n\n    if (s.step !== 'idle' && now > s.until) closeCommand('Too slow. Sign hello again');\n\n    if (sign === 'hello') {\n        s.step = 'choose'; s.target = ''; s.result = null; s.until = now + WINDOW_MS;\n        s.hint = 'Now sign f (fan) or l (light)';\n    } else if (sign === 'f' || sign === 'l') {\n        if (s.step !== 'idle') {\n            s.step = 'confirm'; s.target = sign; s.until = now + WINDOW_MS;\n            s.hint = NAMES[sign] + ': sign yes (on) or no (off)';\n        }\n    } else if (sign === 'yes' || sign === 'no') {\n        if (s.step === 'confirm') {\n            const value = sign === 'yes' ? 'on' : 'off';\n            command(s.target, value);\n            s.result = { target: s.target, value };\n            closeCommand(NAMES[s.target] + ' ' + value + ' sent');\n        }\n    } else if (sign === 'please') setAlerts(true);\n    else if (sign === 'goodbye') snooze();\n    else if (sign === 'thankyou') dismiss();\n    return true;\n}\n\nfunction handleSound(raw) {\n    const level = parseInt(raw, 10);\n    if (![1, 2, 3].includes(level)) { node.warn('room/sound must be 1, 2 or 3, got: ' + raw); return false; }\n    if (!s.alertsOn) return false;\n    const time = new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });\n    s.lastSound = 'Level ' + level + ' at ' + time;\n    if (s.alert !== 'snoozed') s.alert = 'active';\n    return true;\n}\n\nfunction tick() {\n    let changed = false;\n    if (s.step !== 'idle' && now > s.until) { closeCommand('Too slow. Sign hello again'); changed = true; }\n    if (s.alert === 'snoozed') {\n        changed = true;                          // countdown moves every second\n        if (now >= s.snoozeUntil) { s.alert = 'active'; s.snoozeUntil = 0; glove('resume'); }\n    }\n    return changed;\n}\n\nlet changed = true;\nif (msg.topic === 'tick') changed = tick();\nelse if (msg.retain) return null;                // never replay an old sign or sound\nelse if (msg.topic === 'glove/sign') changed = handleSign(msg.payload);\nelse if (msg.topic === 'room/sound') changed = handleSound(msg.payload);\nelse if (msg.topic === 'ui/alerts') setAlerts(msg.payload === true);\nelse if (msg.topic === 'ui/snooze') snooze();\nelse if (msg.topic === 'ui/dismiss') dismiss();\n\ncontext.set('s', s);\nif (changed) {\n    out[3] = { topic: 'state', payload: {\n        sign: s.sign, hint: s.hint, step: s.step, target: s.target, until: s.until, result: s.result, alert: s.alert, alertsOn: s.alertsOn, lastSound: s.lastSound,\n        snoozeTotal: s.snoozeTotal,\n        snoozeLeft: s.alert === 'snoozed' ? Math.max(0, Math.ceil((s.snoozeUntil - now) / 1000)) : 0\n    } };\n}\nreturn out;\n",
+        "outputs": 5,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "out_fan",
+        "type": "mqtt out",
+        "z": "tab_main",
+        "x": 720,
+        "y": 60,
+        "wires": [],
+        "name": "room/fan/set",
+        "topic": "room/fan/set",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker"
+    },
+    {
+        "id": "out_light",
+        "type": "mqtt out",
+        "z": "tab_main",
+        "x": 720,
+        "y": 100,
+        "wires": [],
+        "name": "room/light/set",
+        "topic": "room/light/set",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker"
+    },
+    {
+        "id": "out_snooze",
+        "type": "mqtt out",
+        "z": "tab_main",
+        "x": 720,
+        "y": 140,
+        "wires": [],
+        "name": "glove/snooze",
+        "topic": "glove/snooze",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker"
+    },
+    {
+        "id": "c2",
+        "type": "comment",
+        "z": "tab_main",
+        "x": 150,
+        "y": 300,
+        "wires": [],
+        "name": "2. Glove and room status",
+        "info": ""
+    },
+    {
+        "id": "in_0",
+        "type": "mqtt in",
+        "z": "tab_main",
+        "x": 140,
+        "y": 340,
+        "wires": [
+            [
+                "merge"
+            ]
+        ],
+        "name": "glove/power",
+        "topic": "glove/power",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0
+    },
+    {
+        "id": "in_1",
+        "type": "mqtt in",
+        "z": "tab_main",
+        "x": 140,
+        "y": 380,
+        "wires": [
+            [
+                "merge"
+            ]
+        ],
+        "name": "glove/level",
+        "topic": "glove/level",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0
+    },
+    {
+        "id": "in_2",
+        "type": "mqtt in",
+        "z": "tab_main",
+        "x": 140,
+        "y": 420,
+        "wires": [
+            [
+                "merge"
+            ]
+        ],
+        "name": "room/fan/state",
+        "topic": "room/fan/state",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0
+    },
+    {
+        "id": "in_3",
+        "type": "mqtt in",
+        "z": "tab_main",
+        "x": 140,
+        "y": 460,
+        "wires": [
+            [
+                "merge"
+            ]
+        ],
+        "name": "room/light/state",
+        "topic": "room/light/state",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0
+    },
+    {
+        "id": "from_sim",
+        "type": "link in",
+        "z": "tab_main",
+        "x": 215,
+        "y": 500,
+        "wires": [
+            [
+                "merge"
+            ]
+        ],
+        "name": "from fake room node",
+        "links": [
+            "sim_to_ui"
+        ]
+    },
+    {
+        "id": "merge",
+        "type": "function",
+        "z": "tab_main",
+        "x": 480,
+        "y": 400,
+        "wires": [
+            [
+                "dash"
+            ]
+        ],
+        "name": "Dashboard state",
+        "func": "// Keeps everything the dashboard shows in one object, so a page reload gets it all.\nconst d = context.get('d') || { power: '', level: '', fan: '', light: '', sim: false, counts: {}, log: [], say: null, nextId: 1 };\nconst text = String(msg.payload).trim().toLowerCase();\nconst time = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });\nconst log = (kind, line) => { d.log = [{ id: d.nextId++, kind, text: line, time }].concat(d.log).slice(0, 5); };\n\nif (msg.topic === 'state') {\n    if (msg.payload.lastSound && msg.payload.lastSound !== d.lastSound) log('sound', 'Sound, ' + msg.payload.lastSound.split(' at ')[0].toLowerCase());\n    Object.assign(d, msg.payload);\n} else if (msg.topic === 'said') {\n    const words = text === 'thankyou' ? 'thank you' : text;\n    d.counts[text] = (d.counts[text] || 0) + 1;\n    log('sign', 'Signed ' + words);\n    d.say = { id: d.nextId++, text: words };\n} else if (msg.topic === 'glove/power') d.power = text;\nelse if (msg.topic === 'glove/level') d.level = text;\nelse if (msg.topic === 'room/fan/state' || msg.topic === 'room/light/state') {\n    const id = msg.topic.split('/')[1];\n    if (d[id] !== text) log('room', (id === 'fan' ? 'Fan ' : 'Light ') + text);\n    d[id] = text;\n    d[id + 'At'] = Date.now();                   // tells the page that the room node answered\n} else if (msg.topic === 'sim') d.sim = msg.payload === true;\n\ncontext.set('d', d);\nreturn { topic: 'dashboard', payload: d };",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "dash",
+        "type": "ui-template",
+        "z": "tab_main",
+        "x": 700,
+        "y": 400,
+        "wires": [
+            [
+                "route"
+            ]
+        ],
+        "group": "g_main",
+        "page": "",
+        "ui": "",
+        "name": "Dashboard page",
+        "order": 1,
+        "width": "12",
+        "height": "1",
+        "head": "",
+        "format": "<template>\n  <div class=\"gl\">\n    <nav class=\"gl-side\" aria-label=\"Pages\">\n      <div class=\"gl-logo\"><v-icon>mdi-hand-front-right</v-icon></div>\n      <div class=\"gl-nav\">\n        <button :class=\"{ on: view === 'live' }\" aria-label=\"Live\" title=\"Live\" @click=\"view = 'live'\"><v-icon>mdi-home-outline</v-icon></button>\n        <button :class=\"{ on: view === 'test' }\" aria-label=\"Test without hardware\" title=\"Test without hardware\" @click=\"view = 'test'\"><v-icon>mdi-flask-outline</v-icon></button>\n      </div>\n    </nav>\n\n    <main class=\"gl-main\">\n      <header class=\"gl-head\">\n        <h1>{{ view === 'live' ? 'Sign to control the room' : 'Test without hardware' }}</h1>\n        <div class=\"gl-pills\">\n          <span v-if=\"d.sim\" class=\"gl-pill warn\">Fake room node on</span>\n          <span class=\"gl-pill\"><i :class=\"{ ok: d.power === 'active' }\"></i>{{ d.power ? 'Glove ' + d.power : 'Glove not connected' }}</span>\n          <span class=\"gl-pill\">Sound level {{ d.level || '\u2013' }}</span>\n          <button class=\"gl-voice\" :class=\"{ on: voice }\" :aria-pressed=\"voice\" @click=\"toggleVoice\">\n            <v-icon size=\"20\">{{ voice ? 'mdi-volume-high' : 'mdi-volume-off' }}</v-icon>{{ canSpeak ? (voice ? 'Voice on' : 'Turn on voice') : 'No voice in this browser' }}\n          </button>\n        </div>\n      </header>\n\n      <div v-if=\"view === 'live'\" class=\"gl-grid\">\n        <section class=\"gl-card gl-sign\">\n          <div class=\"gl-now\">\n            <h2>Current sign</h2>\n            <div class=\"gl-word\" :class=\"{ none: !d.sign, long: word.length > 6 }\">{{ word }}</div>\n            <p aria-live=\"polite\">{{ d.hint }}</p>\n          </div>\n          <ol class=\"gl-steps\">\n            <li v-for=\"(s, i) in steps\" :key=\"i\" :class=\"['s' + i, s.state]\">\n              <svg v-if=\"s.state === 'now' && d.until\" :key=\"d.until\" viewBox=\"0 0 100 100\" aria-hidden=\"true\"><circle cx=\"50\" cy=\"50\" r=\"47\" pathLength=\"100\"/></svg>\n              <strong>{{ s.big }}</strong><span>{{ s.small }}</span>\n            </li>\n          </ol>\n        </section>\n\n        <section class=\"gl-card gl-alert\" :class=\"d.alert\">\n          <div class=\"gl-row\">\n            <h2>Sound alert</h2>\n            <button class=\"gl-toggle\" role=\"switch\" :aria-checked=\"d.alertsOn\" aria-label=\"Sound alerts\" @click=\"act('ui/alerts', !d.alertsOn)\"><b></b></button>\n          </div>\n          <div class=\"gl-dial\">\n            <svg viewBox=\"0 0 200 172\" aria-hidden=\"true\">\n              <path class=\"bg\" d=\"M43.4 156.6 A80 80 0 1 1 156.6 156.6\" pathLength=\"100\"/>\n              <path v-if=\"dial > 0\" class=\"fg\" d=\"M43.4 156.6 A80 80 0 1 1 156.6 156.6\" pathLength=\"100\" :stroke-dasharray=\"dial + ' 200'\"/>\n            </svg>\n            <div><strong>{{ alertText }}</strong><span>{{ alertSub }}</span></div>\n          </div>\n          <div class=\"gl-btns\">\n            <button :disabled=\"d.alert === 'none'\" @click=\"act('ui/snooze', 1)\">{{ d.alert === 'snoozed' ? 'Snooze longer' : 'Snooze' }}</button>\n            <button class=\"hi\" :disabled=\"d.alert === 'none'\" @click=\"act('ui/dismiss', 1)\">Dismiss</button>\n          </div>\n        </section>\n\n        <button v-for=\"r in rooms\" :key=\"r.id\" class=\"gl-card gl-room\" :class=\"[r.id, { on: r.state === 'on' }]\" role=\"switch\" :aria-checked=\"r.state === 'on'\" @click=\"setRoom(r)\">\n          <span class=\"gl-row\"><span class=\"gl-ico\"><v-icon size=\"28\">{{ r.icon }}</v-icon></span><span class=\"gl-toggle\"><b></b></span></span>\n          <span class=\"gl-rname\">{{ r.name }}</span>\n          <span class=\"gl-rstate\">{{ r.text }}</span>\n        </button>\n\n        <section class=\"gl-card gl-count\">\n          <h2>Signs used</h2>\n          <div class=\"gl-bars\">\n            <div v-for=\"b in bars\" :key=\"b.id\"><em>{{ b.n || '' }}</em><i :class=\"b.id\" :style=\"{ height: b.h + '%' }\"></i><span>{{ b.label }}</span></div>\n          </div>\n        </section>\n\n        <section class=\"gl-card gl-log\">\n          <h2>Recent</h2>\n          <ul v-if=\"d.log.length\">\n            <li v-for=\"(l, i) in d.log\" :key=\"l.id\"><span class=\"gl-dot\" :class=\"l.kind\"><v-icon size=\"16\">{{ icons[l.kind] }}</v-icon></span><span>{{ l.text }}</span><time>{{ l.time }}</time></li>\n          </ul>\n          <p v-else>Signs and sounds will be listed here.</p>\n        </section>\n      </div>\n\n      <div v-else class=\"gl-grid test\">\n        <section class=\"gl-card t-glove\">\n          <h2>Fake glove</h2>\n          <p>Press hello, f, yes within 3 seconds of each other to turn the fan on.</p>\n          <div class=\"gl-keys\"><button v-for=\"s in signs\" :key=\"s\" @click=\"pub('glove/sign', s)\">{{ s }}</button></div>\n          <h3>Power button</h3>\n          <div class=\"gl-keys two\"><button v-for=\"s in ['active', 'standby']\" :key=\"s\" :class=\"{ sel: d.power === s }\" @click=\"pub('glove/power', s)\">{{ s }}</button></div>\n          <h3>Sound level</h3>\n          <div class=\"gl-keys three\"><button v-for=\"s in ['1', '2', '3']\" :key=\"s\" :class=\"{ sel: d.level === s }\" @click=\"pub('glove/level', s)\">{{ s }}</button></div>\n        </section>\n        <section class=\"gl-card t-room\">\n          <div class=\"gl-row\"><h2>Fake room node</h2>\n            <button class=\"gl-toggle\" role=\"switch\" :aria-checked=\"!!d.sim\" aria-label=\"Fake room node\" @click=\"act('ui/sim', !d.sim)\"><b></b></button></div>\n          <p>Answers the fan and light commands. Turn it off when the real room node is connected.</p>\n          <h3>Make a sound</h3>\n          <div class=\"gl-keys three\"><button v-for=\"s in ['1', '2', '3']\" :key=\"s\" @click=\"pub('room/sound', s)\">Level {{ s }}</button></div>\n          <h3>What the system shows</h3>\n          <p class=\"gl-echo\"><b>{{ word }}</b>{{ d.hint }}</p>\n          <p class=\"gl-echo\"><b>Fan {{ d.fan || '\u2013' }}, light {{ d.light || '\u2013' }}</b>Alert: {{ alertText.toLowerCase() }}</p>\n        </section>\n      </div>\n    </main>\n  </div>\n</template>\n\n<script>\nexport default {\n  data () {\n    return {\n      view: 'live', voice: false, canSpeak: 'speechSynthesis' in window, lastSaid: null,\n      waiting: {}, failed: {}, seenAt: {},\n      signs: ['hello', 'f', 'l', 'yes', 'no', 'please', 'goodbye', 'thankyou'],\n      icons: { sign: 'mdi-hand-front-right-outline', sound: 'mdi-bell-outline', room: 'mdi-power' }\n    }\n  },\n  computed: {\n    d () {\n      const empty = { sign: '', hint: 'Sign hello to start', step: 'idle', target: '', until: 0, result: null, alert: 'none', alertsOn: true, lastSound: '', snoozeLeft: 0, snoozeTotal: 0, power: '', level: '', fan: '', light: '', sim: false, counts: {}, log: [], say: null }\n      return Object.assign(empty, (this.msg && this.msg.payload) || {})\n    },\n    word () { return !this.d.sign ? 'Waiting' : this.d.sign === 'thankyou' ? 'Thank you' : this.d.sign },\n    steps () {\n      const d = this.d\n      const target = d.target || (d.result && d.result.target)\n      const value = d.result && d.result.value\n      const at = d.result ? 3 : { idle: 0, choose: 1, confirm: 2 }[d.step]\n      const st = i => i < at ? 'done' : i === at && d.step !== 'idle' ? 'now' : 'todo'\n      return [\n        { big: 'Hello', small: 'start', state: st(0) },\n        { big: target ? { f: 'Fan', l: 'Light' }[target] : 'F or L', small: target ? 'chosen' : 'fan, light', state: st(1) },\n        { big: value ? { on: 'On', off: 'Off' }[value] : 'Yes / No', small: value ? 'sent' : 'on, off', state: st(2) }\n      ]\n    },\n    dial () {\n      if (this.d.alert === 'active') return 100\n      return this.d.alert === 'snoozed' && this.d.snoozeTotal ? Math.max(1, 100 * this.d.snoozeLeft / this.d.snoozeTotal) : 0\n    },\n    alertText () {\n      const d = this.d\n      if (!d.alertsOn) return 'Off'\n      if (d.alert === 'active') return 'Sound!'\n      if (d.alert === 'snoozed') return Math.floor(d.snoozeLeft / 60) + ':' + String(d.snoozeLeft % 60).padStart(2, '0')\n      return 'Quiet'\n    },\n    alertSub () {\n      if (this.d.alert === 'snoozed') return 'snooze left'\n      return this.d.lastSound || 'no sound yet'\n    },\n    rooms () {\n      return [['fan', 'Fan', 'mdi-fan'], ['light', 'Light', 'mdi-lightbulb-outline']].map(([id, name, icon]) => {\n        const state = this.d[id]\n        const text = this.waiting[id] ? 'Waiting for the room node' : this.failed[id] ? 'No answer from the room node' : state ? (state === 'on' ? 'On' : 'Off') : 'Not reported yet'\n        return { id, name, icon, state, text }\n      })\n    },\n    bars () {\n      const c = this.d.counts\n      const max = Math.max(4, ...this.signs.map(s => c[s] || 0))\n      return this.signs.map(s => ({ id: s, n: c[s] || 0, h: c[s] ? Math.max(12, 100 * c[s] / max) : 5, label: { please: 'pls', goodbye: 'bye', thankyou: 'thx' }[s] || s }))\n    }\n  },\n  watch: {\n    msg: {\n      immediate: true,\n      handler () {\n        const say = this.d.say\n        if (say && this.lastSaid !== null && say.id !== this.lastSaid && this.voice) this.speak(say.text)\n        for (const id of ['fan', 'light']) {\n          const at = this.d[id + 'At']\n          if (at && at !== this.seenAt[id]) { this.seenAt[id] = at; this.answered(id) }\n        }\n        this.lastSaid = say ? say.id : (this.msg ? 0 : null)\n      }\n    }\n  },\n  methods: {\n    act (topic, payload) { this.send({ topic, payload }) },\n    pub (topic, payload) { this.send({ topic: 'publish/' + topic, payload }) },\n    speak (t) {\n      const u = new SpeechSynthesisUtterance(t)\n      u.lang = 'en-US'\n      window.speechSynthesis.speak(u)\n    },\n    toggleVoice () {\n      if (!this.canSpeak) return\n      this.voice = !this.voice\n      if (this.voice) this.speak('Voice on'); else window.speechSynthesis.cancel()\n    },\n    setRoom (r) {\n      clearTimeout(this.waiting[r.id])\n      this.failed[r.id] = false\n      this.waiting[r.id] = setTimeout(() => { this.waiting[r.id] = 0; this.failed[r.id] = true }, 3000)\n      this.pub('room/' + r.id + '/set', r.state === 'on' ? 'off' : 'on')\n    },\n    answered (id) { clearTimeout(this.waiting[id]); this.waiting[id] = 0; this.failed[id] = false }\n  }\n}\n</script>\n\n<style>\n@font-face { font-family: 'Figtree'; src: url('/assets/figtree.woff2') format('woff2'); font-weight: 300 900; }\n/* Use the whole page: hide the standard Dashboard bar and card */\n.asl-page .v-app-bar, .v-app-bar.v-toolbar { display: none !important; }\n.v-main { padding-top: 0 !important; --v-layout-top: 0px !important; background: #faf6f1 !important; }\n.asl-shell, .asl-shell .v-card, .v-card.asl-shell { background: transparent !important; border: 0 !important; box-shadow: none !important; }\n.asl-shell .v-card-text { padding: 0 !important; }\n.asl-shell .nrdb-ui-template { display: block !important; overflow: visible !important; }\n.gl { --ink: #17181f; --soft: #5d5a60; --side: #f1eae4; --lav: #d3cffd; --pink: #f4c0c2; --peach: #fbdcb4; --mint: #b8efd6; --dark: #22242d; --coral: #ff7a66; --yellow: #ffd54a;\n  font-family: 'Figtree', system-ui, sans-serif; color: var(--ink); display: flex; gap: 28px; max-width: 1360px; margin: 0 auto; letter-spacing: 0; }\n.gl *, .gl *::before { box-sizing: border-box; }\n.gl button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; letter-spacing: 0; }\n.gl button:focus-visible { outline: 3px solid #6c5ff0; outline-offset: 3px; }\n.gl h1 { font-size: 2.1rem; font-weight: 500; letter-spacing: -.025em; line-height: 1.1; margin: 0; }\n.gl h2 { font-size: 1.05rem; font-weight: 600; margin: 0; line-height: 1.3; }\n.gl h3 { font-size: .95rem; font-weight: 600; margin: 20px 0 8px; }\n.gl p { margin: 0; line-height: 1.45; }\n\n.gl-side { flex: 0 0 76px; background: var(--side); border-radius: 26px; padding: 18px 0; display: flex; flex-direction: column; align-items: center; position: sticky; top: 14px; height: calc(100vh - 28px); max-height: 720px; }\n.gl-logo { width: 46px; height: 46px; display: grid; place-items: center; }\n.gl-nav { margin: auto 0; display: grid; gap: 14px; }\n.gl-nav button { width: 48px; height: 48px; border-radius: 50%; background: #fff; display: grid; place-items: center; }\n.gl-nav button.on { background: var(--ink); color: #fff; }\n\n.gl-main { flex: 1; min-width: 0; padding-top: 4px; }\n.gl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 20px; margin-bottom: 18px; }\n.gl-pills { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }\n.gl-pill { background: var(--side); border-radius: 99px; padding: 0 16px; height: 44px; display: inline-flex; align-items: center; gap: 8px; font-size: .95rem; font-weight: 500; }\n.gl-pill i { width: 9px; height: 9px; border-radius: 50%; background: #a8a1a0; }\n.gl-pill i.ok { background: #16a36a; }\n.gl-pill.warn { background: var(--yellow); }\n.gl .gl-voice { height: 44px; border-radius: 99px; padding: 0 20px 0 16px; background: var(--ink); color: #fff; font-weight: 600; font-size: .95rem; display: inline-flex; align-items: center; gap: 8px; }\n.gl .gl-voice.on { background: var(--mint); color: var(--ink); }\n\n.gl-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; }\n.gl-card { border-radius: 26px; padding: 22px 24px; background: #fff; min-width: 0; }\n.gl-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }\n\n.gl-sign { grid-column: span 8; background: var(--lav); display: flex; align-items: stretch; justify-content: space-between; gap: 24px; min-height: 312px; }\n.gl-now { display: flex; flex-direction: column; flex: 1; min-width: 0; }\n.gl-word { margin: auto 0 6px; font-size: 5.2rem; line-height: 1; font-weight: 600; letter-spacing: -.04em; }\n.gl-word::first-letter { text-transform: uppercase; }\n.gl-word.long { font-size: 3.9rem; }\n.gl-word.none { color: #6d67a3; }\n.gl-now p { font-size: 1.1rem; min-height: 2.9em; }\n.gl .gl-steps { list-style: none; margin: 0; padding: 0; position: relative; width: 340px; flex: none; }\n.gl-steps li { position: absolute; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: rgba(255,255,255,.42); border: 1.5px solid rgba(255,255,255,.75); color: #45406f; transition: background .3s, color .3s; }\n.gl-steps li.s0 { width: 116px; height: 116px; left: 0; top: 4px; }\n.gl-steps li.s1 { width: 148px; height: 148px; left: 60px; bottom: 0; }\n.gl-steps li.s2 { width: 170px; height: 170px; right: 0; top: 10px; }\n.gl-steps strong { font-size: 1.2rem; font-weight: 600; line-height: 1.2; }\n.gl-steps span { font-size: .9rem; }\n.gl-steps li.now { background: #fff; color: var(--ink); }\n.gl-steps li.done { color: var(--ink); border-color: transparent; }\n.gl-steps li.s0.done { background: var(--dark); color: #fff; }\n.gl-steps li.s1.done { background: radial-gradient(circle, #ff8d7a 45%, rgba(255,160,145,.75)); }\n.gl-steps li.s2.done { background: radial-gradient(circle, #ffd95c 50%, rgba(255,226,130,.75)); }\n.gl-steps svg { position: absolute; inset: 0; transform: rotate(-90deg); }\n.gl-steps circle { fill: none; stroke: #6c5ff0; stroke-width: 5; stroke-dasharray: 100; animation: gl-left 3s linear forwards; }\n@keyframes gl-left { to { stroke-dashoffset: 100; } }\n\n.gl-alert { grid-column: span 4; background: var(--dark); color: #fff; display: flex; flex-direction: column; }\n.gl-toggle { width: 52px; height: 30px; border-radius: 99px; background: #8b8791 !important; padding: 3px !important; display: block; flex: none; transition: background .2s; }\n.gl-toggle b { display: block; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s; }\n.gl-toggle[aria-checked=true], [aria-checked=true] > .gl-row .gl-toggle { background: #16a36a !important; }\n.gl-toggle[aria-checked=true] b, [aria-checked=true] > .gl-row .gl-toggle b { transform: translateX(22px); }\n.gl-dial { position: relative; width: 190px; margin: 4px auto 10px; flex: 1; display: grid; place-items: center; }\n.gl-dial svg { width: 100%; display: block; }\n.gl-dial path { fill: none; stroke-width: 13; stroke-linecap: round; }\n.gl-dial .bg { stroke: #3b3e4a; }\n.gl-dial .fg { stroke: var(--yellow); }\n.gl-alert.active .fg { stroke: var(--coral); }\n.gl-dial div { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-top: 6px; text-align: center; }\n.gl-dial strong { font-size: 1.9rem; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }\n.gl-dial span { font-size: .85rem; color: #c9c8d0; max-width: 118px; line-height: 1.3; }\n.gl-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }\n.gl-btns button { height: 46px; border-radius: 99px; background: #3b3e4a; font-weight: 600; }\n.gl-btns button.hi { background: #fff; color: var(--ink); }\n.gl-btns button:disabled { background: #2d303a; color: #a3a2ad; cursor: default; }\n\n.gl .gl-room { grid-column: span 2; text-align: left; display: flex; flex-direction: column; min-height: 254px; background: var(--side); padding: 20px; border-radius: 26px; }\n.gl .gl-room.fan.on { background: var(--mint); }\n.gl .gl-room.light.on { background: var(--peach); }\n.gl-room > .gl-row { align-items: flex-start; width: 100%; }\n.gl-ico { width: 50px; height: 50px; border-radius: 50%; background: #fff; display: grid; place-items: center; }\n.gl-room.fan.on .gl-ico .v-icon { animation: gl-spin 1.6s linear infinite; }\n@keyframes gl-spin { to { transform: rotate(360deg); } }\n.gl-rname { font-size: 1.6rem; font-weight: 600; letter-spacing: -.02em; margin-top: auto; }\n.gl-rstate { color: #4b484d; min-height: 2.8em; line-height: 1.4; }\n\n.gl-count { grid-column: span 4; display: flex; flex-direction: column; }\n.gl-bars { flex: 1; display: grid; grid-template-columns: repeat(8, 1fr); gap: 7px; margin-top: 10px; }\n.gl-bars div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-height: 140px; }\n.gl-bars div { height: 100%; }\n.gl-bars em { font-style: normal; font-size: .85rem; font-weight: 600; line-height: 1.5; }\n.gl-bars i { width: 100%; border-radius: 9px; background: var(--lav); flex: 0 1 auto; transition: height .3s; }\n.gl-bars i.f, .gl-bars i.l { background: var(--pink); }\n.gl-bars i.yes, .gl-bars i.no { background: var(--mint); }\n.gl-bars i.please, .gl-bars i.goodbye, .gl-bars i.thankyou { background: var(--peach); }\n.gl-bars span { font-size: .8rem; margin-top: 6px; color: var(--soft); }\n\n.gl-log { grid-column: span 4; }\n.gl-log p { color: var(--soft); margin-top: 10px; }\n.gl .gl-log ul { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 7px; }\n.gl-log li { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; }\n.gl-log time { color: var(--soft); font-size: .88rem; font-variant-numeric: tabular-nums; }\n.gl-dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--lav); }\n.gl-dot.sound { background: var(--pink); }\n.gl-dot.room { background: var(--mint); }\n\n.t-glove { grid-column: span 7; background: var(--lav); }\n.t-room { grid-column: span 5; background: var(--peach); }\n.gl-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }\n.gl h3 + .gl-keys { margin-top: 0; }\n.gl-keys.two { grid-template-columns: 1fr 1fr; } .gl-keys.three { grid-template-columns: repeat(3, 1fr); }\n.gl-keys button { background: #fff; border-radius: 16px; min-height: 52px; font-weight: 600; }\n.gl-keys button:active, .gl-keys button.sel { background: var(--ink); color: #fff; }\n.t-room > p { margin-top: 10px; }\n.gl-echo { background: rgba(255,255,255,.6); border-radius: 16px; padding: 12px 16px; }\n.gl h3 + .gl-echo { margin-top: 0; }\n.gl-echo b { display: block; } .gl-echo b::first-letter { text-transform: uppercase; }\n\n@media (max-width: 1150px) {\n  .gl-sign, .gl-alert { grid-column: span 12; }\n  .gl .gl-room { grid-column: span 6; min-height: 180px; }\n  .gl-count, .gl-log { grid-column: span 6; }\n  .t-glove, .t-room { grid-column: span 12; }\n}\n@media (max-width: 720px) {\n  .gl { display: block; padding-bottom: 84px; }\n  .gl-side { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); top: auto; bottom: 14px; height: 64px; width: auto; border-radius: 99px; padding: 8px; }\n  .gl-logo { display: none; } .gl-nav { grid-auto-flow: column; }\n  .gl h1 { font-size: 1.7rem; }\n  .gl-sign { flex-direction: column; }\n  .gl-word { margin-top: 18px; font-size: 4rem; } .gl-word.long { font-size: 3.2rem; }\n  .gl .gl-steps { width: 100%; max-width: 290px; height: 236px; margin: 0 auto; }\n  .gl-steps li.s0 { width: 96px; height: 96px; } .gl-steps li.s1 { width: 120px; height: 120px; left: 40px; } .gl-steps li.s2 { width: 140px; height: 140px; top: 0; }\n  .gl-count, .gl-log { grid-column: span 12; }\n}\n@media (prefers-reduced-motion: reduce) { .gl-room .v-icon { animation: none !important; } }\n</style>\n",
+        "storeOutMessages": false,
+        "passthru": false,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": ""
+    },
+    {
+        "id": "route",
+        "type": "function",
+        "z": "tab_main",
+        "x": 900,
+        "y": 400,
+        "wires": [
+            [
+                "to_logic"
+            ],
+            [
+                "to_sim"
+            ],
+            [
+                "ui_pub"
+            ]
+        ],
+        "name": "Route presses",
+        "func": "// Sends dashboard presses to the right place.\n// Outputs: 1 command logic | 2 fake room node | 3 MQTT (topic comes from the message)\nif (msg.topic === 'ui/sim') return [null, msg, null];\nif (String(msg.topic).startsWith('publish/')) return [null, null, { topic: msg.topic.slice(8), payload: msg.payload }];\nreturn [msg, null, null];",
+        "outputs": 3,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "to_logic",
+        "type": "link out",
+        "z": "tab_main",
+        "x": 1065,
+        "y": 340,
+        "wires": [],
+        "name": "to logic",
+        "mode": "link",
+        "links": [
+            "from_ui"
+        ]
+    },
+    {
+        "id": "from_ui",
+        "type": "link in",
+        "z": "tab_main",
+        "x": 215,
+        "y": 220,
+        "wires": [
+            [
+                "logic"
+            ]
+        ],
+        "name": "from dashboard",
+        "links": [
+            "to_logic"
+        ]
+    },
+    {
+        "id": "to_sim",
+        "type": "link out",
+        "z": "tab_main",
+        "x": 1065,
+        "y": 400,
+        "wires": [],
+        "name": "to fake room node",
+        "mode": "link",
+        "links": [
+            "sim_from_ui"
+        ]
+    },
+    {
+        "id": "ui_pub",
+        "type": "mqtt out",
+        "z": "tab_main",
+        "x": 1110,
+        "y": 460,
+        "wires": [],
+        "name": "publish",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker"
+    },
+    {
+        "id": "c5",
+        "type": "comment",
+        "z": "tab_test",
+        "x": 190,
+        "y": 40,
+        "wires": [],
+        "name": "Fake room node: answers fan and light",
+        "info": "Turn it on from the Test view of the dashboard. Turn it off when the real room node is connected."
+    },
+    {
+        "id": "sim_from_ui",
+        "type": "link in",
+        "z": "tab_test",
+        "x": 165,
+        "y": 100,
+        "wires": [
+            [
+                "sim"
+            ]
+        ],
+        "name": "from dashboard",
+        "links": [
+            "to_sim"
+        ]
+    },
+    {
+        "id": "sim_in",
+        "type": "mqtt in",
+        "z": "tab_test",
+        "x": 150,
+        "y": 150,
+        "wires": [
+            [
+                "sim"
+            ]
+        ],
+        "name": "room/+/set",
+        "topic": "room/+/set",
+        "qos": "1",
+        "datatype": "utf8",
+        "broker": "broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0
+    },
+    {
+        "id": "sim",
+        "type": "function",
+        "z": "tab_test",
+        "x": 380,
+        "y": 120,
+        "wires": [
+            [
+                "sim_out"
+            ],
+            [
+                "sim_to_ui"
+            ]
+        ],
+        "name": "Fake room node",
+        "func": "// Outputs: 1 state to MQTT | 2 on/off to the dashboard\nif (msg.topic === 'ui/sim') {\n    context.set('on', msg.payload === true);\n    return [null, { topic: 'sim', payload: msg.payload === true }];\n}\nif (!context.get('on')) return null;\nreturn [{ topic: msg.topic.replace('/set', '/state'), payload: msg.payload }, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": []
+    },
+    {
+        "id": "sim_out",
+        "type": "mqtt out",
+        "z": "tab_test",
+        "x": 600,
+        "y": 100,
+        "wires": [],
+        "name": "publish",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "broker"
+    },
+    {
+        "id": "sim_to_ui",
+        "type": "link out",
+        "z": "tab_test",
+        "x": 565,
+        "y": 150,
+        "wires": [],
+        "name": "to dashboard",
+        "mode": "link",
+        "links": [
+            "from_sim"
+        ]
+    }
+]

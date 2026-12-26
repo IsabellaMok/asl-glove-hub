@@ -1,0 +1,16 @@
+{
+  "name": "asl-glove-hub",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mosquitto, Node-RED flow and dashboard for the SWE403 ASL glove",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "start": "node-red --userDir . --settings settings.js"
+  },
+  "dependencies": {
+    "node-red": "5.0.12",
+    "@flowfuse/node-red-dashboard": "1.41.0"
+  }
+}

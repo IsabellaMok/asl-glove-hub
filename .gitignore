@@ -1,0 +1,9 @@
+node_modules/
+.config.*
+*.backup
+lib/
+.npm/
+context/
+flows_cred.json
+# Wi-Fi password for the ESP8266 sketches
+secrets.h
